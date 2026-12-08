@@ -8,6 +8,8 @@ const String supabaseUrl =
 const String supabasePublishableKey =
     'sb_publishable_Wrx_uQtAGWQ2uWwx9wyzVg_T8ZYCxtY';
 
+final supabase = Supabase.instance.client;
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
@@ -63,6 +65,8 @@ class StartupErrorApp extends StatelessWidget {
   }
 }
 
+// HOME
+
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -79,7 +83,7 @@ class _HomeScreenState extends State<HomeScreen> {
     PinPage(),
   ];
 
-  Future<void> openAdminLogin() async {
+  Future<void> openAdmin() async {
     await Navigator.push(
       context,
       MaterialPageRoute(
@@ -102,8 +106,7 @@ class _HomeScreenState extends State<HomeScreen> {
         centerTitle: true,
         actions: [
           IconButton(
-            tooltip: 'Admin Login',
-            onPressed: openAdminLogin,
+            onPressed: openAdmin,
             icon: const Icon(
               Icons.admin_panel_settings,
               color: Colors.amber,
@@ -142,6 +145,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
+// TREASURE LIST
+
 class TreasurePage extends StatefulWidget {
   const TreasurePage({super.key});
 
@@ -159,7 +164,7 @@ class _TreasurePageState extends State<TreasurePage> {
   }
 
   void loadTreasures() {
-    treasures = Supabase.instance.client
+    treasures = supabase
         .from('treasures')
         .select(
           'id, title, description, reward, clue, is_active, created_at',
@@ -180,7 +185,8 @@ class _TreasurePageState extends State<TreasurePage> {
       child: FutureBuilder<List<Map<String, dynamic>>>(
         future: treasures,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
+          if (snapshot.connectionState ==
+              ConnectionState.waiting) {
             return const Center(
               child: CircularProgressIndicator(
                 color: Colors.amber,
@@ -282,7 +288,8 @@ class TreasureCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final title = item['title']?.toString() ?? 'Treasure';
-    final description = item['description']?.toString() ?? '';
+    final description =
+        item['description']?.toString() ?? '';
     final reward = item['reward']?.toString() ?? '';
     final clue = item['clue']?.toString() ?? '';
 
@@ -329,6 +336,8 @@ class TreasureCard extends StatelessWidget {
   }
 }
 
+// HUNTERS
+
 class HuntersPage extends StatelessWidget {
   const HuntersPage({super.key});
 
@@ -340,7 +349,11 @@ class HuntersPage extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.people, size: 65, color: Colors.amber),
+            Icon(
+              Icons.people,
+              size: 65,
+              color: Colors.amber,
+            ),
             SizedBox(height: 15),
             Text(
               'Nearby Hunters',
@@ -363,6 +376,8 @@ class HuntersPage extends StatelessWidget {
   }
 }
 
+// PIN
+
 class PinPage extends StatefulWidget {
   const PinPage({super.key});
 
@@ -371,8 +386,7 @@ class PinPage extends StatefulWidget {
 }
 
 class _PinPageState extends State<PinPage> {
-  final TextEditingController pinController =
-      TextEditingController();
+  final pinController = TextEditingController();
 
   @override
   void dispose() {
@@ -428,7 +442,8 @@ class AdminLoginPage extends StatefulWidget {
   const AdminLoginPage({super.key});
 
   @override
-  State<AdminLoginPage> createState() => _AdminLoginPageState();
+  State<AdminLoginPage> createState() =>
+      _AdminLoginPageState();
 }
 
 class _AdminLoginPageState extends State<AdminLoginPage> {
@@ -445,6 +460,12 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
     super.dispose();
   }
 
+  void showMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
   Future<void> login() async {
     final email = emailController.text.trim();
     final password = passwordController.text;
@@ -457,8 +478,8 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
     setState(() => loading = true);
 
     try {
-      final response = await Supabase.instance.client.auth
-          .signInWithPassword(
+      final response =
+          await supabase.auth.signInWithPassword(
         email: email,
         password: password,
       );
@@ -469,7 +490,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
         throw Exception('Login failed');
       }
 
-      final admin = await Supabase.instance.client
+      final admin = await supabase
           .from('admins')
           .select('user_id')
           .eq('user_id', user.id)
@@ -478,7 +499,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
       if (!mounted) return;
 
       if (admin == null) {
-        await Supabase.instance.client.auth.signOut();
+        await supabase.auth.signOut();
         showMessage('You are not an authorized admin');
         return;
       }
@@ -496,12 +517,6 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
         setState(() => loading = false);
       }
     }
-  }
-
-  void showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
   }
 
   @override
@@ -601,6 +616,28 @@ class _AdminDashboardPageState
   bool isActive = true;
   bool saving = false;
 
+  late Future<List<Map<String, dynamic>>> treasureList;
+
+  @override
+  void initState() {
+    super.initState();
+    loadTreasures();
+  }
+
+  void loadTreasures() {
+    treasureList = supabase
+        .from('treasures')
+        .select(
+          'id, title, description, reward, clue, is_active, created_at',
+        )
+        .order('created_at', ascending: false);
+  }
+
+  Future<void> refreshList() async {
+    setState(loadTreasures);
+    await treasureList;
+  }
+
   @override
   void dispose() {
     titleController.dispose();
@@ -620,12 +657,10 @@ class _AdminDashboardPageState
 
   Future<void> addTreasure() async {
     final title = titleController.text.trim();
-    final latitude = double.tryParse(
-      latitudeController.text.trim(),
-    );
-    final longitude = double.tryParse(
-      longitudeController.text.trim(),
-    );
+    final latitude =
+        double.tryParse(latitudeController.text.trim());
+    final longitude =
+        double.tryParse(longitudeController.text.trim());
 
     if (title.isEmpty ||
         latitude == null ||
@@ -645,9 +680,7 @@ class _AdminDashboardPageState
     setState(() => saving = true);
 
     try {
-      await Supabase.instance.client
-          .from('treasures')
-          .insert({
+      await supabase.from('treasures').insert({
         'title': title,
         'description': descriptionController.text.trim(),
         'reward': rewardController.text.trim(),
@@ -666,7 +699,10 @@ class _AdminDashboardPageState
       latitudeController.clear();
       longitudeController.clear();
 
-      setState(() => isActive = true);
+      setState(() {
+        isActive = true;
+        loadTreasures();
+      });
 
       showMessage('Treasure added successfully!');
     } catch (e) {
@@ -678,11 +714,166 @@ class _AdminDashboardPageState
     }
   }
 
+  Future<void> editTreasure(
+      Map<String, dynamic> item) async {
+    final id = item['id'];
+
+    final title = TextEditingController(
+      text: item['title']?.toString() ?? '',
+    );
+    final description = TextEditingController(
+      text: item['description']?.toString() ?? '',
+    );
+    final reward = TextEditingController(
+      text: item['reward']?.toString() ?? '',
+    );
+    final clue = TextEditingController(
+      text: item['clue']?.toString() ?? '',
+    );
+
+    bool active = item['is_active'] == true;
+
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Edit Treasure'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: title,
+                      decoration: const InputDecoration(
+                        labelText: 'Title',
+                      ),
+                    ),
+                    TextField(
+                      controller: description,
+                      decoration: const InputDecoration(
+                        labelText: 'Description',
+                      ),
+                    ),
+                    TextField(
+                      controller: reward,
+                      decoration: const InputDecoration(
+                        labelText: 'Reward',
+                      ),
+                    ),
+                    TextField(
+                      controller: clue,
+                      decoration: const InputDecoration(
+                        labelText: 'Clue',
+                      ),
+                    ),
+                    SwitchListTile(
+                      title: const Text('Active'),
+                      value: active,
+                      onChanged: (value) {
+                        setDialogState(() {
+                          active = value;
+                        });
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () =>
+                      Navigator.pop(dialogContext, false),
+                  child: const Text('CANCEL'),
+                ),
+                ElevatedButton(
+                  onPressed: () =>
+                      Navigator.pop(dialogContext, true),
+                  child: const Text('SAVE'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    if (result == true && title.text.trim().isNotEmpty) {
+      try {
+        await supabase
+            .from('treasures')
+            .update({
+          'title': title.text.trim(),
+          'description': description.text.trim(),
+          'reward': reward.text.trim(),
+          'clue': clue.text.trim(),
+          'is_active': active,
+        }).eq('id', id);
+
+        if (!mounted) return;
+
+        showMessage('Treasure updated successfully!');
+        await refreshList();
+      } catch (e) {
+        if (mounted) {
+          showMessage('Update error: $e');
+        }
+      }
+    }
+
+    title.dispose();
+    description.dispose();
+    reward.dispose();
+    clue.dispose();
+  }
+
+  Future<void> deleteTreasure(
+      Map<String, dynamic> item) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete Treasure?'),
+        content: Text(
+          'Delete "${item['title']}" permanently?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () =>
+                Navigator.pop(context, false),
+            child: const Text('CANCEL'),
+          ),
+          ElevatedButton(
+            onPressed: () =>
+                Navigator.pop(context, true),
+            child: const Text('DELETE'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    try {
+      await supabase
+          .from('treasures')
+          .delete()
+          .eq('id', item['id']);
+
+      if (!mounted) return;
+
+      showMessage('Treasure deleted');
+      await refreshList();
+    } catch (e) {
+      if (mounted) {
+        showMessage('Delete error: $e');
+      }
+    }
+  }
+
   Future<void> logout() async {
-    await Supabase.instance.client.auth.signOut();
+    await supabase.auth.signOut();
 
     if (!mounted) return;
-
     Navigator.pop(context);
   }
 
@@ -706,6 +897,76 @@ class _AdminDashboardPageState
     );
   }
 
+  Widget buildTreasureList() {
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: treasureList,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState ==
+            ConnectionState.waiting) {
+          return const Center(
+            child: CircularProgressIndicator(),
+          );
+        }
+
+        if (snapshot.hasError) {
+          return Text('Load error: ${snapshot.error}');
+        }
+
+        final items = snapshot.data ?? [];
+
+        if (items.isEmpty) {
+          return const Text('No treasures found.');
+        }
+
+        return Column(
+          children: items.map((item) {
+            final active = item['is_active'] == true;
+
+            return Card(
+              margin: const EdgeInsets.only(bottom: 12),
+              child: ListTile(
+                leading: Icon(
+                  Icons.diamond,
+                  color: active ? Colors.amber : Colors.grey,
+                ),
+                title: Text(
+                  item['title']?.toString() ?? 'Treasure',
+                ),
+                subtitle: Text(
+                  active ? 'ACTIVE' : 'INACTIVE',
+                  style: TextStyle(
+                    color: active ? Colors.green : Colors.grey,
+                  ),
+                ),
+                trailing: Wrap(
+                  spacing: 0,
+                  children: [
+                    IconButton(
+                      tooltip: 'Edit',
+                      icon: const Icon(
+                        Icons.edit,
+                        color: Colors.amber,
+                      ),
+                      onPressed: () => editTreasure(item),
+                    ),
+                    IconButton(
+                      tooltip: 'Delete',
+                      icon: const Icon(
+                        Icons.delete,
+                        color: Colors.redAccent,
+                      ),
+                      onPressed: () => deleteTreasure(item),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }).toList(),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -714,7 +975,6 @@ class _AdminDashboardPageState
         actions: [
           IconButton(
             onPressed: logout,
-            tooltip: 'Logout',
             icon: const Icon(Icons.logout),
           ),
         ],
@@ -731,7 +991,6 @@ class _AdminDashboardPageState
                 size: 65,
               ),
             ),
-            const SizedBox(height: 10),
             const Center(
               child: Text(
                 'Add New Treasure',
@@ -757,7 +1016,8 @@ class _AdminDashboardPageState
             buildField(
               'Latitude',
               latitudeController,
-              keyboardType: const TextInputType.numberWithOptions(
+              keyboardType:
+                  const TextInputType.numberWithOptions(
                 decimal: true,
                 signed: true,
               ),
@@ -765,7 +1025,8 @@ class _AdminDashboardPageState
             buildField(
               'Longitude',
               longitudeController,
-              keyboardType: const TextInputType.numberWithOptions(
+              keyboardType:
+                  const TextInputType.numberWithOptions(
                 decimal: true,
                 signed: true,
               ),
@@ -779,7 +1040,7 @@ class _AdminDashboardPageState
                 setState(() => isActive = value);
               },
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 15),
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
@@ -793,12 +1054,26 @@ class _AdminDashboardPageState
                 ),
               ),
             ),
-            const SizedBox(height: 20),
-            const Text(
-              'Note: Secret PIN security will be added '
-              'through a protected server function.',
-              style: TextStyle(color: Colors.white70),
+            const Divider(height: 45),
+            Row(
+              mainAxisAlignment:
+                  MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Manage Treasures',
+                  style: TextStyle(
+                    fontSize: 21,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                IconButton(
+                  onPressed: refreshList,
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
             ),
+            const SizedBox(height: 10),
+            buildTreasureList(),
           ],
         ),
       ),
