@@ -1,6 +1,7 @@
 
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'map_page.dart';
 
 const String supabaseUrl =
     'https://mntfywvzfuwsnsbvmota.supabase.co';
@@ -65,7 +66,7 @@ class StartupErrorApp extends StatelessWidget {
   }
 }
 
-// HOME
+// HOME SCREEN
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -81,6 +82,7 @@ class _HomeScreenState extends State<HomeScreen> {
     TreasurePage(),
     HuntersPage(),
     PinPage(),
+    MapPage(),
   ];
 
   Future<void> openAdmin() async {
@@ -138,6 +140,11 @@ class _HomeScreenState extends State<HomeScreen> {
             icon: Icon(Icons.key_outlined),
             selectedIcon: Icon(Icons.key),
             label: 'Enter PIN',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.map_outlined),
+            selectedIcon: Icon(Icons.map),
+            label: 'Map',
           ),
         ],
       ),
@@ -209,7 +216,6 @@ class _TreasurePageState extends State<TreasurePage> {
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 20),
                 ),
-                const SizedBox(height: 10),
                 Text(
                   '${snapshot.error}',
                   textAlign: TextAlign.center,
@@ -376,7 +382,7 @@ class HuntersPage extends StatelessWidget {
   }
 }
 
-// PIN
+// PIN PAGE
 
 class PinPage extends StatefulWidget {
   const PinPage({super.key});
