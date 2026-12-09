@@ -41,7 +41,7 @@ class TreasureHuntApp extends StatelessWidget {
         ),
         useMaterial3: true,
       ),
-      home: const HomeScreen(),
+      home: const AuthGate(),
     );
   }
 }
@@ -59,6 +59,237 @@ class StartupErrorApp extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.all(20),
             child: Text('Connection error:\n$error'),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// AUTH GATE
+
+class AuthGate extends StatelessWidget {
+  const AuthGate({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<AuthState>(
+      stream: supabase.auth.onAuthStateChange,
+      builder: (context, snapshot) {
+        final session = snapshot.data?.session ??
+            supabase.auth.currentSession;
+
+        if (session == null) {
+          return const PlayerAuthPage();
+        }
+
+        return const HomeScreen();
+      },
+    );
+  }
+}
+
+// PLAYER REGISTER AND LOGIN
+
+class PlayerAuthPage extends StatefulWidget {
+  const PlayerAuthPage({super.key});
+
+  @override
+  State<PlayerAuthPage> createState() => _PlayerAuthPageState();
+}
+
+class _PlayerAuthPageState extends State<PlayerAuthPage> {
+  final nameController = TextEditingController();
+  final emailController = TextEditingController();
+  final passwordController = TextEditingController();
+
+  bool isRegister = true;
+  bool loading = false;
+  bool obscurePassword = true;
+
+  @override
+  void dispose() {
+    nameController.dispose();
+    emailController.dispose();
+    passwordController.dispose();
+    super.dispose();
+  }
+
+  void showMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  Future<void> submit() async {
+    final name = nameController.text.trim();
+    final email = emailController.text.trim();
+    final password = passwordController.text;
+
+    if (isRegister && name.isEmpty) {
+      showMessage('Enter your name');
+      return;
+    }
+
+    if (email.isEmpty || password.isEmpty) {
+      showMessage('Enter email and password');
+      return;
+    }
+
+    if (isRegister && password.length < 6) {
+      showMessage('Password must have at least 6 characters');
+      return;
+    }
+
+    setState(() => loading = true);
+
+    try {
+      if (isRegister) {
+        final response = await supabase.auth.signUp(
+          email: email,
+          password: password,
+          data: {'username': name},
+        );
+
+        if (!mounted) return;
+
+        if (response.session == null) {
+          showMessage(
+            'Registration successful. Check your email to confirm your account.',
+          );
+        } else {
+          showMessage('Account created successfully!');
+        }
+      } else {
+        await supabase.auth.signInWithPassword(
+          email: email,
+          password: password,
+        );
+
+        if (!mounted) return;
+        showMessage('Login successful!');
+      }
+    } catch (e) {
+      if (mounted) {
+        showMessage('Error: $e');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => loading = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            children: [
+              const Icon(
+                Icons.workspace_premium,
+                size: 90,
+                color: Colors.amber,
+              ),
+              const SizedBox(height: 15),
+              const Text(
+                'TREASURE HUNT',
+                style: TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 2,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                isRegister
+                    ? 'CREATE PLAYER ACCOUNT'
+                    : 'PLAYER LOGIN',
+                style: const TextStyle(
+                  fontSize: 18,
+                  color: Colors.amber,
+                ),
+              ),
+              const SizedBox(height: 30),
+
+              if (isRegister) ...[
+                TextField(
+                  controller: nameController,
+                  decoration: const InputDecoration(
+                    labelText: 'Player Name',
+                    prefixIcon: Icon(Icons.person),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 15),
+              ],
+
+              TextField(
+                controller: emailController,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(
+                  labelText: 'Email Address',
+                  prefixIcon: Icon(Icons.email),
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 15),
+
+              TextField(
+                controller: passwordController,
+                obscureText: obscurePassword,
+                decoration: InputDecoration(
+                  labelText: 'Password',
+                  prefixIcon: const Icon(Icons.lock),
+                  border: const OutlineInputBorder(),
+                  suffixIcon: IconButton(
+                    onPressed: () {
+                      setState(() {
+                        obscurePassword = !obscurePassword;
+                      });
+                    },
+                    icon: Icon(
+                      obscurePassword
+                          ? Icons.visibility
+                          : Icons.visibility_off,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 25),
+
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: loading ? null : submit,
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: loading
+                        ? const CircularProgressIndicator()
+                        : Text(
+                            isRegister ? 'REGISTER' : 'LOGIN',
+                          ),
+                  ),
+                ),
+              ),
+
+              TextButton(
+                onPressed: loading
+                    ? null
+                    : () {
+                        setState(() {
+                          isRegister = !isRegister;
+                        });
+                      },
+                child: Text(
+                  isRegister
+                      ? 'Already have an account? Login'
+                      : 'New player? Create account',
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -94,6 +325,10 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Future<void> logout() async {
+    await supabase.auth.signOut();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -113,6 +348,10 @@ class _HomeScreenState extends State<HomeScreen> {
               Icons.admin_panel_settings,
               color: Colors.amber,
             ),
+          ),
+          IconButton(
+            onPressed: logout,
+            icon: const Icon(Icons.logout),
           ),
         ],
       ),
