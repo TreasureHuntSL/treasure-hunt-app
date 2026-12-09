@@ -1,5 +1,6 @@
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'map_page.dart';
 
@@ -76,8 +77,8 @@ class AuthGate extends StatelessWidget {
     return StreamBuilder<AuthState>(
       stream: supabase.auth.onAuthStateChange,
       builder: (context, snapshot) {
-        final session = snapshot.data?.session ??
-            supabase.auth.currentSession;
+        final session =
+            snapshot.data?.session ?? supabase.auth.currentSession;
 
         if (session == null) {
           return const PlayerAuthPage();
@@ -204,9 +205,7 @@ class _PlayerAuthPageState extends State<PlayerAuthPage> {
               ),
               const SizedBox(height: 10),
               Text(
-                isRegister
-                    ? 'CREATE PLAYER ACCOUNT'
-                    : 'PLAYER LOGIN',
+                isRegister ? 'CREATE PLAYER ACCOUNT' : 'PLAYER LOGIN',
                 style: const TextStyle(
                   fontSize: 18,
                   color: Colors.amber,
@@ -268,9 +267,7 @@ class _PlayerAuthPageState extends State<PlayerAuthPage> {
                     padding: const EdgeInsets.all(14),
                     child: loading
                         ? const CircularProgressIndicator()
-                        : Text(
-                            isRegister ? 'REGISTER' : 'LOGIN',
-                          ),
+                        : Text(isRegister ? 'REGISTER' : 'LOGIN'),
                   ),
                 ),
               ),
@@ -314,6 +311,7 @@ class _HomeScreenState extends State<HomeScreen> {
     HuntersPage(),
     PinPage(),
     MapPage(),
+    ProfilePage(),
   ];
 
   Future<void> openAdmin() async {
@@ -385,6 +383,11 @@ class _HomeScreenState extends State<HomeScreen> {
             selectedIcon: Icon(Icons.map),
             label: 'Map',
           ),
+          NavigationDestination(
+            icon: Icon(Icons.person_outline),
+            selectedIcon: Icon(Icons.person),
+            label: 'Profile',
+          ),
         ],
       ),
     );
@@ -431,12 +434,9 @@ class _TreasurePageState extends State<TreasurePage> {
       child: FutureBuilder<List<Map<String, dynamic>>>(
         future: treasures,
         builder: (context, snapshot) {
-          if (snapshot.connectionState ==
-              ConnectionState.waiting) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(
-              child: CircularProgressIndicator(
-                color: Colors.amber,
-              ),
+              child: CircularProgressIndicator(color: Colors.amber),
             );
           }
 
@@ -533,8 +533,7 @@ class TreasureCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final title = item['title']?.toString() ?? 'Treasure';
-    final description =
-        item['description']?.toString() ?? '';
+    final description = item['description']?.toString() ?? '';
     final reward = item['reward']?.toString() ?? '';
     final clue = item['clue']?.toString() ?? '';
 
@@ -674,6 +673,271 @@ class _PinPageState extends State<PinPage> {
             'will be added in the next phase.',
             textAlign: TextAlign.center,
             style: TextStyle(color: Colors.white70),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// PLAYER PROFILE
+
+class ProfilePage extends StatefulWidget {
+  const ProfilePage({super.key});
+
+  @override
+  State<ProfilePage> createState() => _ProfilePageState();
+}
+
+class _ProfilePageState extends State<ProfilePage> {
+  bool loading = true;
+  bool sharing = false;
+
+  Map<String, dynamic>? profile;
+
+  @override
+  void initState() {
+    super.initState();
+    loadProfile();
+  }
+
+  Future<void> loadProfile() async {
+    setState(() => loading = true);
+
+    try {
+      final user = supabase.auth.currentUser;
+
+      if (user == null) {
+        if (mounted) {
+          setState(() => loading = false);
+        }
+        return;
+      }
+
+      final data = await supabase
+          .from('profiles')
+          .select('username, player_code, share_location')
+          .eq('id', user.id)
+          .maybeSingle();
+
+      if (!mounted) return;
+
+      setState(() {
+        profile = data;
+        sharing = data?['share_location'] == true;
+        loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() => loading = false);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Profile error: $e')),
+      );
+    }
+  }
+
+  Future<void> updateSharing(bool value) async {
+    final user = supabase.auth.currentUser;
+
+    if (user == null) return;
+
+    final oldValue = sharing;
+
+    setState(() => sharing = value);
+
+    try {
+      await supabase
+          .from('profiles')
+          .update({'share_location': value})
+          .eq('id', user.id);
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            value
+                ? 'Location sharing enabled'
+                : 'Location sharing disabled',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() => sharing = oldValue);
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Update error: $e')),
+      );
+    }
+  }
+
+  Future<void> copyCode() async {
+    final code = profile?['player_code']?.toString();
+
+    if (code == null || code.isEmpty) return;
+
+    await Clipboard.setData(
+      ClipboardData(text: code),
+    );
+
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Player Code copied!'),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = supabase.auth.currentUser;
+
+    if (loading) {
+      return const Center(
+        child: CircularProgressIndicator(
+          color: Colors.amber,
+        ),
+      );
+    }
+
+    final name =
+        profile?['username']?.toString() ?? 'Player';
+
+    final email = user?.email ?? 'No email';
+
+    final code =
+        profile?['player_code']?.toString() ?? '';
+
+    return RefreshIndicator(
+      onRefresh: loadProfile,
+      child: ListView(
+        padding: const EdgeInsets.all(22),
+        children: [
+          const SizedBox(height: 20),
+
+          const CircleAvatar(
+            radius: 48,
+            backgroundColor: Colors.amber,
+            child: Icon(
+              Icons.person,
+              size: 55,
+              color: Colors.black,
+            ),
+          ),
+
+          const SizedBox(height: 18),
+
+          Text(
+            name,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 25,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+
+          const SizedBox(height: 6),
+
+          Text(
+            email,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white70,
+            ),
+          ),
+
+          const SizedBox(height: 30),
+
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                children: [
+                  const Icon(
+                    Icons.key,
+                    color: Colors.amber,
+                    size: 40,
+                  ),
+
+                  const SizedBox(height: 12),
+
+                  const Text(
+                    'MY PLAYER CODE',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: Colors.amber,
+                    ),
+                  ),
+
+                  const SizedBox(height: 15),
+
+                  SelectableText(
+                    code.isEmpty
+                        ? 'Code unavailable'
+                        : code,
+                    style: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 2,
+                    ),
+                  ),
+
+                  const SizedBox(height: 15),
+
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
+                      onPressed:
+                          code.isEmpty ? null : copyCode,
+                      icon: const Icon(Icons.copy),
+                      label: const Text('COPY MY CODE'),
+                    ),
+                  ),
+
+                  const SizedBox(height: 8),
+
+                  const Text(
+                    'Keep this code private. You will need it '
+                    'when confirming your treasure find.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: Colors.white70,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 18),
+
+          Card(
+            child: SwitchListTile(
+              secondary: const Icon(
+                Icons.location_on,
+                color: Colors.amber,
+              ),
+              title: const Text('Location Sharing'),
+              subtitle: const Text(
+                'Allow nearby hunters to see your approximate location',
+              ),
+              value: sharing,
+              activeThumbColor: Colors.amber,
+              onChanged: updateSharing,
+            ),
+          ),
+
+          const SizedBox(height: 15),
+
+          OutlinedButton.icon(
+            onPressed: loadProfile,
+            icon: const Icon(Icons.refresh),
+            label: const Text('REFRESH PROFILE'),
           ),
         ],
       ),
@@ -902,8 +1166,10 @@ class _AdminDashboardPageState
 
   Future<void> addTreasure() async {
     final title = titleController.text.trim();
+
     final latitude =
         double.tryParse(latitudeController.text.trim());
+
     final longitude =
         double.tryParse(longitudeController.text.trim());
 
@@ -966,12 +1232,15 @@ class _AdminDashboardPageState
     final title = TextEditingController(
       text: item['title']?.toString() ?? '',
     );
+
     final description = TextEditingController(
       text: item['description']?.toString() ?? '',
     );
+
     final reward = TextEditingController(
       text: item['reward']?.toString() ?? '',
     );
+
     final clue = TextEditingController(
       text: item['clue']?.toString() ?? '',
     );
@@ -1119,6 +1388,7 @@ class _AdminDashboardPageState
     await supabase.auth.signOut();
 
     if (!mounted) return;
+
     Navigator.pop(context);
   }
 
@@ -1246,18 +1516,23 @@ class _AdminDashboardPageState
               ),
             ),
             const SizedBox(height: 25),
+
             buildField('Treasure Title', titleController),
+
             buildField(
               'Description',
               descriptionController,
               maxLines: 3,
             ),
+
             buildField('Reward', rewardController),
+
             buildField(
               'Clue',
               clueController,
               maxLines: 3,
             ),
+
             buildField(
               'Latitude',
               latitudeController,
@@ -1267,6 +1542,7 @@ class _AdminDashboardPageState
                 signed: true,
               ),
             ),
+
             buildField(
               'Longitude',
               longitudeController,
@@ -1276,6 +1552,7 @@ class _AdminDashboardPageState
                 signed: true,
               ),
             ),
+
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Treasure Active'),
@@ -1285,7 +1562,9 @@ class _AdminDashboardPageState
                 setState(() => isActive = value);
               },
             ),
+
             const SizedBox(height: 15),
+
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
@@ -1299,7 +1578,9 @@ class _AdminDashboardPageState
                 ),
               ),
             ),
+
             const Divider(height: 45),
+
             Row(
               mainAxisAlignment:
                   MainAxisAlignment.spaceBetween,
@@ -1317,7 +1598,9 @@ class _AdminDashboardPageState
                 ),
               ],
             ),
+
             const SizedBox(height: 10),
+
             buildTreasureList(),
           ],
         ),
