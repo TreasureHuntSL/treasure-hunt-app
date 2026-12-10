@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'map_page.dart';
 
 const String supabaseUrl =
@@ -212,7 +213,6 @@ class _PlayerAuthPageState extends State<PlayerAuthPage> {
                 ),
               ),
               const SizedBox(height: 30),
-
               if (isRegister) ...[
                 TextField(
                   controller: nameController,
@@ -224,7 +224,6 @@ class _PlayerAuthPageState extends State<PlayerAuthPage> {
                 ),
                 const SizedBox(height: 15),
               ],
-
               TextField(
                 controller: emailController,
                 keyboardType: TextInputType.emailAddress,
@@ -235,7 +234,6 @@ class _PlayerAuthPageState extends State<PlayerAuthPage> {
                 ),
               ),
               const SizedBox(height: 15),
-
               TextField(
                 controller: passwordController,
                 obscureText: obscurePassword,
@@ -258,7 +256,6 @@ class _PlayerAuthPageState extends State<PlayerAuthPage> {
                 ),
               ),
               const SizedBox(height: 25),
-
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
@@ -271,7 +268,6 @@ class _PlayerAuthPageState extends State<PlayerAuthPage> {
                   ),
                 ),
               ),
-
               TextButton(
                 onPressed: loading
                     ? null
@@ -311,6 +307,7 @@ class _HomeScreenState extends State<HomeScreen> {
     HuntersPage(),
     PinPage(),
     MapPage(),
+    QRScannerPage(),
     ProfilePage(),
   ];
 
@@ -382,6 +379,11 @@ class _HomeScreenState extends State<HomeScreen> {
             icon: Icon(Icons.map_outlined),
             selectedIcon: Icon(Icons.map),
             label: 'Map',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.qr_code_scanner),
+            selectedIcon: Icon(Icons.qr_code),
+            label: 'Scan QR',
           ),
           NavigationDestination(
             icon: Icon(Icons.person_outline),
@@ -680,6 +682,269 @@ class _PinPageState extends State<PinPage> {
   }
 }
 
+// QR SCANNER
+
+class QRScannerPage extends StatefulWidget {
+  const QRScannerPage({super.key});
+
+  @override
+  State<QRScannerPage> createState() => _QRScannerPageState();
+}
+
+class _QRScannerPageState extends State<QRScannerPage> {
+  bool processing = false;
+  Map<String, dynamic>? treasure;
+  String? errorMessage;
+
+  final MobileScannerController scannerController =
+      MobileScannerController();
+
+  @override
+  void dispose() {
+    scannerController.dispose();
+    super.dispose();
+  }
+
+  Future<void> scanQR(BarcodeCapture capture) async {
+    if (processing || treasure != null) return;
+
+    final codes = capture.barcodes;
+    if (codes.isEmpty) return;
+
+    final value = codes.first.rawValue?.trim();
+    if (value == null || value.isEmpty) return;
+
+    setState(() {
+      processing = true;
+      errorMessage = null;
+    });
+
+    // QR must contain a Treasure UUID.
+    final uuidPattern = RegExp(
+      r'^[0-9a-fA-F]{8}-'
+      r'[0-9a-fA-F]{4}-'
+      r'[0-9a-fA-F]{4}-'
+      r'[0-9a-fA-F]{4}-'
+      r'[0-9a-fA-F]{12}$',
+    );
+
+    if (!uuidPattern.hasMatch(value)) {
+      setState(() {
+        errorMessage =
+            'Invalid QR Code. Please scan a valid Treasure QR.';
+        processing = false;
+      });
+      return;
+    }
+
+    try {
+      final result = await supabase
+          .from('treasures')
+          .select(
+            'id, title, description, reward, clue, is_active',
+          )
+          .eq('id', value)
+          .eq('is_active', true)
+          .maybeSingle();
+
+      if (!mounted) return;
+
+      if (result == null) {
+        setState(() {
+          errorMessage =
+              'Treasure not found or this hunt is inactive.';
+          processing = false;
+        });
+        return;
+      }
+
+      setState(() {
+        treasure = result;
+        processing = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        errorMessage = 'QR scan error: $e';
+        processing = false;
+      });
+    }
+  }
+
+  Future<void> scanAgain() async {
+    setState(() {
+      treasure = null;
+      errorMessage = null;
+      processing = false;
+    });
+
+    await scannerController.start();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(18),
+      children: [
+        const SizedBox(height: 10),
+        const Icon(
+          Icons.qr_code_scanner,
+          color: Colors.amber,
+          size: 65,
+        ),
+        const SizedBox(height: 12),
+        const Text(
+          'SCAN TREASURE QR',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 10),
+        const Text(
+          'Scan the QR code placed by the Admin '
+          'to discover your treasure clue.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Colors.white70),
+        ),
+        const SizedBox(height: 25),
+
+        if (treasure == null) ...[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: SizedBox(
+              height: 320,
+              child: MobileScanner(
+                controller: scannerController,
+                onDetect: scanQR,
+              ),
+            ),
+          ),
+          const SizedBox(height: 18),
+
+          if (processing)
+            const Center(
+              child: CircularProgressIndicator(
+                color: Colors.amber,
+              ),
+            ),
+
+          if (errorMessage != null) ...[
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(15),
+                child: Text(
+                  errorMessage!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Colors.redAccent,
+                  ),
+                ),
+              ),
+            ),
+            ElevatedButton.icon(
+              onPressed: scanAgain,
+              icon: const Icon(Icons.refresh),
+              label: const Text('SCAN AGAIN'),
+            ),
+          ],
+        ],
+
+        if (treasure != null) ...[
+          Card(
+            color: const Color(0xFF252525),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Center(
+                    child: Icon(
+                      Icons.workspace_premium,
+                      color: Colors.amber,
+                      size: 65,
+                    ),
+                  ),
+                  const SizedBox(height: 15),
+                  const Center(
+                    child: Text(
+                      'TREASURE DISCOVERED!',
+                      style: TextStyle(
+                        color: Colors.amber,
+                        fontSize: 21,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  const Divider(height: 30),
+                  Text(
+                    treasure!['title']?.toString() ?? 'Treasure',
+                    style: const TextStyle(
+                      fontSize: 23,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'DESCRIPTION',
+                    style: TextStyle(color: Colors.amber),
+                  ),
+                  Text(
+                    treasure!['description']?.toString() ?? '',
+                  ),
+                  const SizedBox(height: 18),
+                  const Text(
+                    'YOUR CLUE',
+                    style: TextStyle(
+                      color: Colors.amber,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    treasure!['clue']?.toString() ??
+                        'No clue available.',
+                    style: const TextStyle(fontSize: 17),
+                  ),
+                  const SizedBox(height: 18),
+                  const Text(
+                    'REWARD',
+                    style: TextStyle(color: Colors.amber),
+                  ),
+                  Text(
+                    treasure!['reward']?.toString() ?? '',
+                    style: const TextStyle(fontSize: 18),
+                  ),
+                  const SizedBox(height: 20),
+                  const Text(
+                    'Search within the designated 100 metre '
+                    'area. Follow the clue and stay safe.',
+                    style: TextStyle(color: Colors.white70),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 15),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: scanAgain,
+              icon: const Icon(Icons.qr_code_scanner),
+              label: const Padding(
+                padding: EdgeInsets.all(13),
+                child: Text('SCAN ANOTHER QR'),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 // PLAYER PROFILE
 
 class ProfilePage extends StatefulWidget {
@@ -740,11 +1005,9 @@ class _ProfilePageState extends State<ProfilePage> {
 
   Future<void> updateSharing(bool value) async {
     final user = supabase.auth.currentUser;
-
     if (user == null) return;
 
     final oldValue = sharing;
-
     setState(() => sharing = value);
 
     try {
@@ -777,12 +1040,9 @@ class _ProfilePageState extends State<ProfilePage> {
 
   Future<void> copyCode() async {
     final code = profile?['player_code']?.toString();
-
     if (code == null || code.isEmpty) return;
 
-    await Clipboard.setData(
-      ClipboardData(text: code),
-    );
+    await Clipboard.setData(ClipboardData(text: code));
 
     if (!mounted) return;
 
@@ -805,13 +1065,9 @@ class _ProfilePageState extends State<ProfilePage> {
       );
     }
 
-    final name =
-        profile?['username']?.toString() ?? 'Player';
-
+    final name = profile?['username']?.toString() ?? 'Player';
     final email = user?.email ?? 'No email';
-
-    final code =
-        profile?['player_code']?.toString() ?? '';
+    final code = profile?['player_code']?.toString() ?? '';
 
     return RefreshIndicator(
       onRefresh: loadProfile,
@@ -819,7 +1075,6 @@ class _ProfilePageState extends State<ProfilePage> {
         padding: const EdgeInsets.all(22),
         children: [
           const SizedBox(height: 20),
-
           const CircleAvatar(
             radius: 48,
             backgroundColor: Colors.amber,
@@ -829,9 +1084,7 @@ class _ProfilePageState extends State<ProfilePage> {
               color: Colors.black,
             ),
           ),
-
           const SizedBox(height: 18),
-
           Text(
             name,
             textAlign: TextAlign.center,
@@ -840,19 +1093,13 @@ class _ProfilePageState extends State<ProfilePage> {
               fontWeight: FontWeight.bold,
             ),
           ),
-
           const SizedBox(height: 6),
-
           Text(
             email,
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Colors.white70,
-            ),
+            style: const TextStyle(color: Colors.white70),
           ),
-
           const SizedBox(height: 30),
-
           Card(
             child: Padding(
               padding: const EdgeInsets.all(20),
@@ -863,9 +1110,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     color: Colors.amber,
                     size: 40,
                   ),
-
                   const SizedBox(height: 12),
-
                   const Text(
                     'MY PLAYER CODE',
                     style: TextStyle(
@@ -873,49 +1118,36 @@ class _ProfilePageState extends State<ProfilePage> {
                       color: Colors.amber,
                     ),
                   ),
-
                   const SizedBox(height: 15),
-
                   SelectableText(
-                    code.isEmpty
-                        ? 'Code unavailable'
-                        : code,
+                    code.isEmpty ? 'Code unavailable' : code,
                     style: const TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.bold,
                       letterSpacing: 2,
                     ),
                   ),
-
                   const SizedBox(height: 15),
-
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton.icon(
-                      onPressed:
-                          code.isEmpty ? null : copyCode,
+                      onPressed: code.isEmpty ? null : copyCode,
                       icon: const Icon(Icons.copy),
                       label: const Text('COPY MY CODE'),
                     ),
                   ),
-
                   const SizedBox(height: 8),
-
                   const Text(
                     'Keep this code private. You will need it '
                     'when confirming your treasure find.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: Colors.white70,
-                    ),
+                    style: TextStyle(color: Colors.white70),
                   ),
                 ],
               ),
             ),
           ),
-
           const SizedBox(height: 18),
-
           Card(
             child: SwitchListTile(
               secondary: const Icon(
@@ -931,9 +1163,7 @@ class _ProfilePageState extends State<ProfilePage> {
               onChanged: updateSharing,
             ),
           ),
-
           const SizedBox(height: 15),
-
           OutlinedButton.icon(
             onPressed: loadProfile,
             icon: const Icon(Icons.refresh),
@@ -951,8 +1181,7 @@ class AdminLoginPage extends StatefulWidget {
   const AdminLoginPage({super.key});
 
   @override
-  State<AdminLoginPage> createState() =>
-      _AdminLoginPageState();
+  State<AdminLoginPage> createState() => _AdminLoginPageState();
 }
 
 class _AdminLoginPageState extends State<AdminLoginPage> {
@@ -987,8 +1216,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
     setState(() => loading = true);
 
     try {
-      final response =
-          await supabase.auth.signInWithPassword(
+      final response = await supabase.auth.signInWithPassword(
         email: email,
         password: password,
       );
@@ -1113,8 +1341,7 @@ class AdminDashboardPage extends StatefulWidget {
       _AdminDashboardPageState();
 }
 
-class _AdminDashboardPageState
-    extends State<AdminDashboardPage> {
+class _AdminDashboardPageState extends State<AdminDashboardPage> {
   final titleController = TextEditingController();
   final descriptionController = TextEditingController();
   final rewardController = TextEditingController();
@@ -1173,9 +1400,7 @@ class _AdminDashboardPageState
     final longitude =
         double.tryParse(longitudeController.text.trim());
 
-    if (title.isEmpty ||
-        latitude == null ||
-        longitude == null) {
+    if (title.isEmpty || latitude == null || longitude == null) {
       showMessage('Enter title and valid GPS coordinates');
       return;
     }
@@ -1225,8 +1450,7 @@ class _AdminDashboardPageState
     }
   }
 
-  Future<void> editTreasure(
-      Map<String, dynamic> item) async {
+  Future<void> editTreasure(Map<String, dynamic> item) async {
     final id = item['id'];
 
     final title = TextEditingController(
@@ -1341,8 +1565,7 @@ class _AdminDashboardPageState
     clue.dispose();
   }
 
-  Future<void> deleteTreasure(
-      Map<String, dynamic> item) async {
+  Future<void> deleteTreasure(Map<String, dynamic> item) async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1352,13 +1575,11 @@ class _AdminDashboardPageState
         ),
         actions: [
           TextButton(
-            onPressed: () =>
-                Navigator.pop(context, false),
+            onPressed: () => Navigator.pop(context, false),
             child: const Text('CANCEL'),
           ),
           ElevatedButton(
-            onPressed: () =>
-                Navigator.pop(context, true),
+            onPressed: () => Navigator.pop(context, true),
             child: const Text('DELETE'),
           ),
         ],
@@ -1416,8 +1637,7 @@ class _AdminDashboardPageState
     return FutureBuilder<List<Map<String, dynamic>>>(
       future: treasureList,
       builder: (context, snapshot) {
-        if (snapshot.connectionState ==
-            ConnectionState.waiting) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(
             child: CircularProgressIndicator(),
           );
@@ -1516,23 +1736,18 @@ class _AdminDashboardPageState
               ),
             ),
             const SizedBox(height: 25),
-
             buildField('Treasure Title', titleController),
-
             buildField(
               'Description',
               descriptionController,
               maxLines: 3,
             ),
-
             buildField('Reward', rewardController),
-
             buildField(
               'Clue',
               clueController,
               maxLines: 3,
             ),
-
             buildField(
               'Latitude',
               latitudeController,
@@ -1542,7 +1757,6 @@ class _AdminDashboardPageState
                 signed: true,
               ),
             ),
-
             buildField(
               'Longitude',
               longitudeController,
@@ -1552,7 +1766,6 @@ class _AdminDashboardPageState
                 signed: true,
               ),
             ),
-
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Treasure Active'),
@@ -1562,9 +1775,7 @@ class _AdminDashboardPageState
                 setState(() => isActive = value);
               },
             ),
-
             const SizedBox(height: 15),
-
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
@@ -1578,12 +1789,9 @@ class _AdminDashboardPageState
                 ),
               ),
             ),
-
             const Divider(height: 45),
-
             Row(
-              mainAxisAlignment:
-                  MainAxisAlignment.spaceBetween,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 const Text(
                   'Manage Treasures',
@@ -1598,9 +1806,7 @@ class _AdminDashboardPageState
                 ),
               ],
             ),
-
             const SizedBox(height: 10),
-
             buildTreasureList(),
           ],
         ),
